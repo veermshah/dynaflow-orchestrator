@@ -4,6 +4,7 @@ const make = (tag, text, cls) => { const n=document.createElement(tag); if(text!
 const names={solo:'Solo',fixed:'Fixed pipeline',generated:'Generated program',aime2024:'AIME 2024',hotpotqa:'HotpotQA',math:'Original math',multihop:'Original multi-hop'};
 const num = value => value===null || value===undefined ? 'undefined' : Number(value).toLocaleString('en-US',{maximumFractionDigits:1});
 const fee = value => value===null || value===undefined ? 'undefined' : '$'+Number(value).toLocaleString('en-US',{maximumFractionDigits:6});
+const NONE='none solved'; // cost per solved task has no value when nothing was solved
 let records={}, cohort='official', selectedCall=0;
 function showExperiment(key){
  cohort=key; const data=records[key]; const official=key==='official';
@@ -17,14 +18,14 @@ function showExperiment(key){
  $('stats').replaceChildren();
  const stats=[[new Set(data.runs.map(r=>r.id)).size,'FIXED TASKS'],[data.summary.reduce((n,s)=>n+s.calls,0),'COMPLETED MODEL CALLS'],[data.summary.reduce((n,s)=>n+s.token_units,0),'ACTUAL INPUT + OUTPUT TOKENS'],[fee(data.summary.reduce((n,s)=>n+s.dollars,0)),'TOTAL LOCAL API FEES']];
  for(const [value,label] of stats){const d=make('div',undefined,'stat');d.append(make('span',typeof value==='number'?num(value):value,'number'),make('span',label,'label'));$('stats').append(d);}
- if(official){$('finding').textContent='No generated-orchestration advantage demonstrated. All AIME arms solved zero tasks. On HotpotQA only the fixed pipeline solved one; costs per solved task are undefined for the other arms.';}
+ if(official){$('finding').textContent='No generated-orchestration advantage demonstrated. All AIME arms solved zero tasks. On HotpotQA only the fixed pipeline solved one; the other arms have no cost per solved task.';}
  else{const s=data.summary;const ratio=b=>{const solo=s.find(x=>x.benchmark===b&&x.arm==='solo'),gen=s.find(x=>x.benchmark===b&&x.arm==='generated');return (gen.units_per_solved/solo.units_per_solved).toFixed(2);};$('finding').textContent=`In this calibration, generated orchestration used ${ratio('math')}× the solo tokens per solved math task and ${ratio('multihop')}× per solved multi-hop task. It did not beat solo inference. This is not a full-paper reproduction.`;}
  $('metrics').replaceChildren();let family='';
  for(const row of data.summary){
   if(row.benchmark!==family){family=row.benchmark;const tr=make('tr',undefined,'family-row'),cell=make('td',names[family]||family);cell.colSpan=8;tr.append(cell);$('metrics').append(tr);}
   const tr=make('tr',undefined,row.arm==='generated'?'generated-row':'');
-  const vals=[names[row.arm],`${row.solved}/${row.tasks}`,num(row.units_per_solved),num(row.token_units),fee(row.dollars_per_solved),row.protocol_errors,row.infrastructure_errors,row.truncated_calls];
-  vals.forEach(v=>tr.append(make('td',String(v),v==='undefined'?'undefined':undefined)));$('metrics').append(tr);
+  const vals=[names[row.arm],`${row.solved}/${row.tasks}`,row.solved?num(row.units_per_solved):NONE,num(row.token_units),row.solved?fee(row.dollars_per_solved):NONE,row.protocol_errors,row.infrastructure_errors,row.truncated_calls];
+  vals.forEach(v=>tr.append(make('td',String(v),v===NONE?'undefined':undefined)));$('metrics').append(tr);
  }
  const tasks=[...new Map(data.runs.map(r=>[r.id,r])).values()];$('task-select').replaceChildren();
  for(const r of tasks){const task=r.trace[0]?.input?.task;const title=task?.question||r.id;const op=make('option',`${names[r.benchmark]} · ${title.length>95?title.slice(0,95)+'…':title}`);op.value=r.id;$('task-select').append(op);}
@@ -61,10 +62,19 @@ function showCall(row,index){
  for(const [title,value] of [['Complete task + history supplied to this call',JSON.stringify(call.input,null,2)],['System prompt for this call',call.system_prompt||'(not recorded)']]){const d=make('details');d.append(make('summary',title),make('pre',value));root.append(d);}
  root.append(make('p','All content is a saved response or saved prompt. Input and output tokens are reported by the inference provider. An output capped by length remains visible and is not silently retried.','small-note'));
 }
+// Hero figure: total recorded tokens per method over the 12 public tasks.
+function showCostBars(){
+ const rows=['solo','fixed','generated'].map(arm=>{const s=records.official.summary.filter(x=>x.arm===arm);const sum=k=>s.reduce((n,x)=>n+x[k],0);return{arm,tokens:sum('token_units'),solved:sum('solved'),tasks:sum('tasks')};});
+ const max=Math.max(...rows.map(r=>r.tokens)),root=$('cost-bars');
+ root.replaceChildren(make('figcaption',`Tokens spent on the same ${rows[0].tasks} public tasks`));
+ for(const r of rows){const line=make('div',undefined,'cost-row'),track=make('div',undefined,'cost-track'),bar=make('span',undefined,r.arm);bar.style.width=`${100*r.tokens/max}%`;track.append(bar);line.append(make('span',names[r.arm]),make('strong',num(r.tokens)),track,make('small',`${r.solved} of ${r.tasks} solved`));root.append(line);}
+ root.hidden=false;
+}
 async function init(){
  try{
   const load=async key=>{const response=await fetch(`./data/${key}.json`);if(!response.ok)throw new Error(`Saved ${key} record unavailable (${response.status})`);records[key]=await response.json();};
   await Promise.all(['official','calibration'].map(load));
+  showCostBars();
   document.querySelectorAll('[data-cohort]').forEach((b,index,buttons)=>{b.addEventListener('click',()=>showExperiment(b.dataset.cohort));b.addEventListener('keydown',event=>{if(['ArrowLeft','ArrowRight','Home','End'].includes(event.key)){event.preventDefault();const target=event.key==='Home'?0:event.key==='End'?buttons.length-1:(index+(event.key==='ArrowRight'?1:-1)+buttons.length)%buttons.length;buttons[target].focus();showExperiment(buttons[target].dataset.cohort);}});});
   $('task-select').addEventListener('change',showRun);$('arm-select').addEventListener('change',showRun);
   const requested=new URL(location.href).searchParams.get('dataset');showExperiment(requested==='calibration'?'calibration':'official');
