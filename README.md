@@ -1,5 +1,9 @@
 # DynaFlow-style executable orchestrator
 
+[![DynaFlow-style executable orchestrator demo](media/demo.gif)](media/demo.mp4)
+
+[Watch the 22-second demo](media/demo.mp4)
+
 **Hosted demo:** https://veermshah.github.io/dynaflow-orchestrator/
 
 The hosted site is published from the account’s existing GitHub Pages deployment. It displays recorded model measurements; run the CLI for new experiments. The `docs/` folder can also be published from this standalone repository or a fork.
